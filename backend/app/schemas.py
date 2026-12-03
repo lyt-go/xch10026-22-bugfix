@@ -19,6 +19,7 @@ class ActionResult(BaseModel):
     ok: bool
     message: str
     entry: dict[str, Any] | None = None
+    receipt: dict[str, Any] | None = None
 
 
 class EntryPayload(BaseModel):
@@ -28,4 +29,12 @@ class EntryPayload(BaseModel):
 
 class ActionPayload(BaseModel):
     action: str
+    remark: str | None = None
+
+
+class DeactivationPayload(BaseModel):
+    """停用申请：request_key 用于中断后重试时找回原回执。"""
+
+    request_key: str | None = None
+    operator: str | None = None
     remark: str | None = None

@@ -21,7 +21,6 @@ from app.schemas import ActionPayload, ActionResult, EntryPayload, PageResult
 from app.services import service_for
 from app.services.borehole_record import BoreholeRecordService
 from app.services.survey_report import SurveyReportService
-from app.services.equipment_calib import EquipmentCalibService
 from app.services.quality_check import QualityCheckService
 
 router = APIRouter(prefix="/api", tags=["业务资源"])
@@ -32,6 +31,25 @@ def require_service(module: str):
     if service is None:
         raise HTTPException(status_code=404, detail=f"未知业务模块：{module}")
     return service
+
+
+ERROR_LABELS = {
+    "register_missing_": "缺少必填字段",
+    "cross_ref_missing_parent_": "缺少上级引用",
+    "cross_ref_parent_not_found_": "上级记录不存在",
+    "cross_ref_parent_abnormal_": "上级记录异常，不能登记",
+    "equip_calib_not_found_": "未找到该仪器的标定记录，不能登记",
+    "equip_calib_failed_": "仪器已停用或标定不合格，不能登记",
+}
+
+
+def friendly_error(code: str) -> str:
+    """把内部错误码翻成页面可直接展示的说明。"""
+    for prefix, label in ERROR_LABELS.items():
+        if code.startswith(prefix):
+            detail = code[len(prefix):]
+            return f"{label}：{detail}" if detail else label
+    return code
 
 
 # ---- 基础CRUD ----
@@ -100,9 +118,9 @@ def get_entry(module: str, entry_id: int) -> dict[str, Any]:
 @router.post("/{module}", response_model=ActionResult)
 def create_entry(module: str, payload: EntryPayload) -> ActionResult:
     service = require_service(module)
-    entry, missing = service.create_entry(payload.values)
-    if missing:
-        return ActionResult(ok=False, message=f"缺少必填字段：{'、'.join(missing)}")
+    entry, errors = service.create_entry(payload.values)
+    if errors:
+        return ActionResult(ok=False, message=friendly_error(errors[0]), entry=None)
     return ActionResult(ok=True, message=f"{service.ENTITY}已登记", entry=entry)
 
 
@@ -110,7 +128,19 @@ def create_entry(module: str, payload: EntryPayload) -> ActionResult:
 def run_action(module: str, entry_id: int, payload: ActionPayload) -> ActionResult:
     service = require_service(module)
     entry, message = service.run_action(entry_id, payload.action.strip())
-    return ActionResult(ok=entry is not None, message=message, entry=entry)
+    receipt = None
+    if entry is not None and module == "equipment_calib" and payload.action.strip() == "停用设备":
+        # 走通用动作入口停用设备时，把回执一并带回，便于页面立即展示、事后回查。
+        found = service.deactivate(
+            entry_id,
+            request_key=None,
+            operator=None,
+            remark=payload.remark,
+        )
+        from app.services.equipment_deactivation import receipt_view
+
+        receipt = receipt_view(found) if found else None
+    return ActionResult(ok=entry is not None, message=message, entry=entry, receipt=receipt)
 
 
 # ---- 跨模块增强端点 ----
@@ -147,13 +177,6 @@ def report_completeness(report_id: int) -> dict[str, Any]:
     """报告完备度评估。"""
     service = SurveyReportService()
     return service.generate_report_summary(report_id)
-
-
-@router.get("/equipment/readiness")
-def equipment_readiness() -> dict[str, Any]:
-    """设备就绪状态。"""
-    service = EquipmentCalibService()
-    return service.check_equipment_readiness()
 
 
 @router.get("/quality/audit")

@@ -76,6 +76,141 @@
       </div>
     </div>
 
+    <!-- 仪器停用回执 (equipment_calib 专属) -->
+    <div v-if="meta.key === 'equipment_calib'" class="dashboard-section receipt-panel" data-testid="deactivation-panel">
+      <h3>仪器停用回执</h3>
+      <div class="receipt-tools">
+        <label class="filter-item">
+          <span>按仪器编号核查</span>
+          <input v-model="instrumentCode" data-testid="instrument-code" placeholder="如 T9" @keyup.enter="loadInstrumentStatus" />
+        </label>
+        <button class="btn" data-testid="check-instrument" type="button" @click="loadInstrumentStatus">核查设备状态</button>
+        <label class="filter-item">
+          <span>按回执号回查</span>
+          <input v-model="receiptLookup" data-testid="receipt-lookup" placeholder="如 DEACT-0001" @keyup.enter="lookupReceipt" />
+        </label>
+        <button class="btn" data-testid="lookup-receipt" type="button" @click="lookupReceipt">查询回执</button>
+      </div>
+
+      <div v-if="instrumentStatus" class="receipt-body" data-testid="instrument-status">
+        <div class="receipt-meta">
+          <span>仪器：<strong>{{ instrumentStatus['仪器编号'] }}</strong></span>
+          <span :class="instrumentStatus.deactivated ? 'state-warn' : 'state-ok'">
+            {{ instrumentStatus.deactivated ? '已停用' : (instrumentStatus.equipment_status || '可用') }}
+          </span>
+          <span v-if="instrumentStatus.receipt_no">回执：{{ instrumentStatus.receipt_no }}</span>
+        </div>
+        <p class="receipt-decision" data-testid="new-test-decision">
+          新测试受理：
+          <strong :class="instrumentStatus.new_test?.can_register ? 'state-ok' : 'state-warn'">
+            {{ instrumentStatus.new_test?.can_register ? '可以登记' : '不能登记' }}
+          </strong>
+          <span class="muted">（{{ instrumentStatus.new_test?.reason }}）</span>
+        </p>
+      </div>
+
+      <div v-if="deactivationReceipt" class="receipt-body" data-testid="receipt-body">
+        <div class="receipt-meta">
+          <span>回执号：<strong data-testid="receipt-no">{{ deactivationReceipt.receipt_no }}</strong></span>
+          <span>仪器：{{ deactivationReceipt['仪器编号'] }}</span>
+          <span>状态：{{ deactivationReceipt.status }}</span>
+          <span v-if="deactivationReceipt.already_deactivated" class="state-warn" data-testid="receipt-already">
+            此前已停用
+          </span>
+        </div>
+        <p class="muted" data-testid="receipt-dispatch">
+          派发负责人：{{ deactivationReceipt.dispatch_owner || '—' }}
+        </p>
+        <h4>受影响的待处理测试（需按停用结果复查）</h4>
+        <table class="data-table compact">
+          <thead><tr><th>测试编号</th><th>原状态</th><th>复查编号</th><th>复查状态</th><th>派发负责人</th><th>领取人</th></tr></thead>
+          <tbody>
+            <tr v-for="item in deactivationReceipt.affected_records" :key="item['id']" :data-testid="`receipt-affected-${item['测试编号']}`">
+              <td>{{ item['测试编号'] }}</td>
+              <td>{{ item['测试记录状态'] || item.status }}</td>
+              <td>{{ item.recheck_no }}</td>
+              <td>{{ item.recheck_status }}</td>
+              <td>{{ item.dispatch_owner || deactivationReceipt.dispatch_owner || '—' }}</td>
+              <td>{{ item.claimed_by || '—' }}</td>
+            </tr>
+            <tr v-if="!deactivationReceipt.affected_records?.length">
+              <td colspan="6" class="empty-state">没有需要复查的待处理测试</td>
+            </tr>
+          </tbody>
+        </table>
+        <div v-if="deactivationReceipt.preserved_records?.length" class="preserved" data-testid="receipt-preserved">
+          <h4>已确认、保留原始证据的记录</h4>
+          <span v-for="item in deactivationReceipt.preserved_records" :key="item['id']" class="child-tag">
+            {{ item['测试编号'] }}（{{ item.status }}）
+          </span>
+        </div>
+        <div class="page-actions">
+          <button class="btn" type="button" data-testid="claim-by-receipt"
+                  @click="claimRecheckByReceipt(deactivationReceipt.receipt_no)">
+            按此回执领取一条复查
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 原位测试复查清单 (in_situ_test 专属) -->
+    <div v-if="meta.key === 'in_situ_test'" class="dashboard-section recheck-panel" data-testid="recheck-panel">
+      <h3>停用后测试复查</h3>
+      <div class="receipt-tools">
+        <label class="filter-item">
+          <span>按仪器编号核查</span>
+          <input v-model="instrumentCode" data-testid="instrument-code" placeholder="如 T9" @keyup.enter="loadInstrumentStatus" />
+        </label>
+        <button class="btn" data-testid="check-instrument" type="button" @click="loadInstrumentStatus">核查设备状态</button>
+      </div>
+      <div v-if="instrumentStatus" class="receipt-body" data-testid="instrument-status">
+        <div class="receipt-meta">
+          <span>仪器：<strong>{{ instrumentStatus['仪器编号'] }}</strong></span>
+          <span :class="instrumentStatus.deactivated ? 'state-warn' : 'state-ok'">
+            {{ instrumentStatus.deactivated ? '已停用' : (instrumentStatus.equipment_status || '可用') }}
+          </span>
+          <span v-if="instrumentStatus.receipt_no">回执：{{ instrumentStatus.receipt_no }}</span>
+        </div>
+        <p class="receipt-decision" data-testid="new-test-decision">
+          新测试受理：
+          <strong :class="instrumentStatus.new_test?.can_register ? 'state-ok' : 'state-warn'">
+            {{ instrumentStatus.new_test?.can_register ? '可以登记' : '不能登记' }}
+          </strong>
+          <span class="muted">（{{ instrumentStatus.new_test?.reason }}）</span>
+        </p>
+        <table class="data-table compact">
+          <thead><tr><th>测试编号</th><th>原状态</th><th>处理</th><th>复查编号</th><th>复查状态</th><th>派发负责人</th></tr></thead>
+          <tbody>
+            <tr v-for="t in instrumentStatus.tests" :key="t['id']" :data-testid="`instrument-test-${t['测试编号']}`">
+              <td>{{ t['测试编号'] }}</td>
+              <td>{{ t.status }}</td>
+              <td>{{ t.decision }}</td>
+              <td>{{ t.recheck_no || '—' }}</td>
+              <td>{{ t.recheck_status || '—' }}</td>
+              <td>{{ t.dispatch_owner || '—' }}</td>
+            </tr>
+            <tr v-if="!instrumentStatus.tests?.length"><td colspan="6" class="empty-state">该仪器没有测试记录</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="muted">只列出因设备停用进入复查的测试；已确认的原始证据不在其中。</p>
+      <table class="data-table compact">
+        <thead><tr><th>复查编号</th><th>仪器</th><th>测试编号</th><th>状态</th><th>派发负责人</th><th>领取人</th><th></th></tr></thead>
+        <tbody>
+          <tr v-for="item in recheckList" :key="item['复查编号']" :data-testid="`recheck-${item['复查编号']}`">
+            <td>{{ item['复查编号'] }}</td>
+            <td>{{ item['仪器编号'] }}</td>
+            <td>{{ item['测试编号'] }}</td>
+            <td>{{ item['状态'] }}</td>
+            <td>{{ item['派发负责人'] || '—' }}</td>
+            <td>{{ item['领取人'] || '—' }}</td>
+            <td><button class="link" type="button" :data-testid="`claim-${item['复查编号']}`" @click="claimRecheckByTest({ id: item['测试记录id'] } as any)">领取</button></td>
+          </tr>
+          <tr v-if="!recheckList.length"><td colspan="7" class="empty-state">当前没有待复查的测试</td></tr>
+        </tbody>
+      </table>
+    </div>
+
     <!-- 跨模块链路摘要面板 -->
     <div v-if="crossSummary" class="dashboard-section cross-chain-panel">
       <h3>跨模块链路摘要</h3>
@@ -120,6 +255,16 @@
           </td>
           <td class="row-actions">
             <button
+              v-if="meta.key === 'equipment_calib'"
+              class="link danger"
+              type="button"
+              :data-testid="`deactivate-${row.id}`"
+              :disabled="deactivating"
+              @click.stop="deactivationTarget = row; deactivateRow(row)"
+            >
+              {{ deactivating ? '停用中…' : '停用并取回执' }}
+            </button>
+            <button
               v-for="action in meta.actions"
               :key="action"
               class="link"
@@ -158,6 +303,28 @@
             </span>
           </div>
         </div>
+        <div v-if="meta.key === 'in_situ_test'" class="detail-chain" data-testid="row-recheck">
+          <h4>停用复查</h4>
+          <template v-if="rowRecheck?.has_recheck">
+            <p>
+              复查：<strong>{{ rowRecheck.recheck_no }}</strong>
+              · 状态：{{ rowRecheck.status }}
+              · 派发负责人：{{ rowRecheck.dispatch_owner || '—' }}
+              · 领取人：{{ rowRecheck.claimed_by || '—' }}
+            </p>
+            <button class="btn" type="button" data-testid="claim-by-test" @click="claimRecheckByTest(selectedRow!)">
+              领取该复查
+            </button>
+          </template>
+          <p v-else class="muted">该测试没有复查事项（已确认或未受停用影响）。</p>
+        </div>
+        <div v-if="meta.key === 'equipment_calib' && retryPending" class="detail-chain retry-block" data-testid="retry-deactivation">
+          <h4>停用响应中断</h4>
+          <p class="muted">申请已留存，重试会复用原申请，不会重复建复查。</p>
+          <button class="btn primary" type="button" data-testid="retry-deactivate" @click="retryDeactivation">
+            重试并取回执
+          </button>
+        </div>
         <button class="btn" type="button" @click="selectedRow = null; rowCrossChain = null">关闭</button>
       </div>
     </div>
@@ -167,8 +334,16 @@
         <h3>登记{{ meta.entity }}</h3>
         <label v-for="field in meta.fields" :key="field" class="create-field">
           <span>{{ field }}</span>
-          <input v-model="createValues[field]" :data-testid="`create-${field}`" :required="meta.fields.slice(0, 3).includes(field)" />
+          <input v-model="createValues[field]" :data-testid="`create-${field}`" :required="meta.fields.slice(0, 3).includes(field)"
+                 @change="field === '仪器编号' && checkIntake()" />
         </label>
+        <p v-if="meta.key === 'in_situ_test' && intakeResult" class="intake-hint" data-testid="intake-result">
+          设备 {{ intakeResult['仪器编号'] }}：
+          <strong :class="intakeResult.can_register ? 'state-ok' : 'state-warn'">
+            {{ intakeResult.can_register ? '可以受理' : '不能登记' }}
+          </strong>
+          <span class="muted">（{{ intakeResult.reason }}）</span>
+        </p>
         <div class="page-actions">
           <button class="btn" type="button" @click="showCreate = false">取消</button>
           <button class="btn primary" data-testid="submit-create" type="submit" :disabled="creating">
@@ -186,11 +361,12 @@
 </template>
 
 <script setup lang="ts">
-import { toRef } from 'vue'
+import { ref, toRef } from 'vue'
 import { useWorkbench } from '@/composables/useWorkbench'
 
 const props = defineProps<{ moduleKey: string }>()
 const moduleKeyRef = toRef(props, 'moduleKey')
+const deactivationTarget = ref<any>(null)
 
 const {
   meta, rows, total, errorMessage, filters, filterFields,
@@ -199,7 +375,13 @@ const {
   stats, statusSummary, boreholeProgress, stratumVisualData,
   testLinkageData, statusBadge,
   resetFilters, exportRows, openCreate, submitCreate,
-  runAction, loadCrossSummary, rowClick,
+  runAction, loadCrossSummary, rowClick, reload,
+  deactivationReceipt, deactivating, retryPending,
+  instrumentCode, instrumentStatus, receiptLookup,
+  deactivateRow, retryDeactivation, lookupReceipt, loadInstrumentStatus,
+  intakeResult, checkIntake,
+  rowRecheck, recheckList, claimedRechecks,
+  claimRecheckByTest, claimRecheckByReceipt,
 } = useWorkbench(moduleKeyRef)
 </script>
 
@@ -253,6 +435,23 @@ const {
 
 .clickable-row { cursor: pointer; }
 .clickable-row:hover { background: #f0fdf4; }
+
+/* 停用回执 / 复查 */
+.receipt-panel { background: #fffbeb; border-color: #fde68a; }
+.recheck-panel { background: #eff6ff; border-color: #bfdbfe; }
+.receipt-tools { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; margin-bottom: 10px; }
+.receipt-body { margin-top: 10px; padding: 10px 12px; background: #fff; border: 1px solid var(--border); border-radius: 8px; }
+.receipt-meta { display: flex; flex-wrap: wrap; gap: 14px; font-size: 13px; margin-bottom: 6px; }
+.state-ok { color: #166534; }
+.state-warn { color: #b42318; font-weight: 600; }
+.muted { color: var(--muted); font-size: 12px; }
+.receipt-decision { margin: 6px 0; font-size: 13px; }
+.preserved { margin-top: 8px; }
+.intake-hint { margin: 6px 0 12px; font-size: 13px; }
+.data-table.compact th, .data-table.compact td { padding: 5px 8px; font-size: 12px; }
+.link.danger { color: #b42318; }
+.link:disabled { opacity: 0.5; cursor: not-allowed; }
+.retry-block { background: #fef2f2; }
 
 .abnormal-dot { display: inline-block; width: 8px; height: 8px; background: #ef4444; border-radius: 50%; margin-left: 6px; vertical-align: middle; }
 

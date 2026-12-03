@@ -46,6 +46,99 @@ export async function runAction(
   return await response.json()
 }
 
+// ---- 设备停用 / 停用回执 / 测试复查 ----
+
+export type DeactivationReceipt = {
+  id: number
+  receipt_no: string
+  ['仪器编号']: string
+  ['仪器名称']?: string
+  status: string
+  request_key?: string | null
+  operator?: string | null
+  dispatch_owner?: string
+  already_deactivated?: boolean
+  already_deactivated_before?: boolean
+  recovered?: boolean
+  affected_records: Array<Record<string, any>>
+  preserved_records: Array<Record<string, any>>
+  rechecks: Array<Record<string, any>>
+  recheck_ids?: number[]
+  received_at?: string
+}
+
+export type Recheck = Record<string, any>
+
+export async function deactivateEquipment(
+  entryId: number,
+  options: { requestKey?: string; operator?: string; remark?: string } = {},
+): Promise<{ ok: boolean; message: string; receipt_no?: string; already_deactivated?: boolean; receipt?: DeactivationReceipt }> {
+  const response = await request(`/api/equipment/${entryId}/deactivate`, {
+    method: 'POST',
+    body: JSON.stringify({
+      request_key: options.requestKey ?? null,
+      operator: options.operator ?? null,
+      remark: options.remark ?? null,
+    }),
+  })
+  if (!response.ok) throw new Error(`停用申请失败（${response.status}），数据未更新`)
+  return await response.json()
+}
+
+export async function fetchDeactivationReceipt(receiptNo: string): Promise<DeactivationReceipt> {
+  const response = await request(`/api/equipment/deactivation-receipts/${encodeURIComponent(receiptNo)}`)
+  if (!response.ok) throw new Error('停用回执未找到')
+  return await response.json()
+}
+
+export async function fetchEquipmentReceipts(entryId: number): Promise<{ items: DeactivationReceipt[]; total: number; latest: DeactivationReceipt | null }> {
+  const response = await request(`/api/equipment/${entryId}/deactivation-receipts`)
+  if (!response.ok) throw new Error('停用回执读取失败')
+  return await response.json()
+}
+
+export async function fetchInstrumentStatus(code: string): Promise<any> {
+  const response = await request(`/api/equipment/instruments/${encodeURIComponent(code)}/status`)
+  if (!response.ok) throw new Error(`仪器 ${code} 状态读取失败`)
+  return await response.json()
+}
+
+export async function fetchIntake(instrument: string): Promise<any> {
+  const query = new URLSearchParams({ instrument })
+  const response = await request(`/api/in-situ/intake?${query}`)
+  if (!response.ok) throw new Error('受理核查失败')
+  return await response.json()
+}
+
+export async function fetchRechecks(instrument = '', status = ''): Promise<{ items: Recheck[]; total: number }> {
+  const query = new URLSearchParams()
+  if (instrument) query.set('instrument', instrument)
+  if (status) query.set('status', status)
+  const response = await request(`/api/in-situ/rechecks?${query}`)
+  if (!response.ok) throw new Error('复查事项读取失败')
+  return await response.json()
+}
+
+export async function fetchRecheckForTest(testRef: string | number): Promise<any> {
+  const response = await request(`/api/in-situ/tests/${encodeURIComponent(String(testRef))}/recheck`)
+  if (!response.ok) throw new Error('原测试复查信息读取失败')
+  return await response.json()
+}
+
+export async function claimRecheck(payload: {
+  reviewer: string
+  receipt_no?: string
+  test_ref?: string | number
+  recheck_ref?: string | number
+}): Promise<any> {
+  const response = await request('/api/in-situ/rechecks/claim', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+  if (!response.ok) throw new Error('复查领取失败')
+  return await response.json()
+}
+
 export async function downloadEntries(
   key: string,
   filters: Record<string, string> = {},

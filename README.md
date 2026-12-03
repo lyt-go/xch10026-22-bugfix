@@ -16,8 +16,11 @@
 │   └── vite.config.ts        dev server 配置（open: false）
 ├── backend/                  FastAPI（Python） 后端
 │   ├── app/routers/resource.py  通用查询/导出/登记/动作接口
+│   ├── app/routers/workflow.py  设备停用回执 / 测试复查固定路径接口
 │   ├── app/services/<key>.py    每个模块独立领域逻辑
+│   ├── app/services/equipment_deactivation.py  停用回执与复查事项
 │   ├── app/services/base.py     共享服务骨架
+│   ├── tests/                   回归测试（unittest）
 │   └── app/store.py          内存数据仓库与示例数据
 ├── .gitignore
 └── docker-compose.yml
@@ -68,6 +71,29 @@ npm run dev
 | 质量审查 | `quality_check` | 审查记录 | 审查对象、审查类型、审查标准 |
 | 仪器标定 | `equipment_calib` | 标定记录 | 仪器名称、仪器编号、标定日期 |
 | 数据归档 | `data_archive` | 归档档案 | 归档对象、归档类型、数据量 |
+
+## 仪器停用与测试复查
+
+- `POST /api/equipment/{id}/deactivate`：停用设备，返回可回查的停用回执。
+  请求体可带 `request_key`；响应中断后用同一个 `request_key` 重试会拿回原回执，
+  回执里用 `already_deactivated` / `request_replayed` 说明此前是否已经停用。
+- `GET /api/equipment/deactivation-receipts/{回执号}`：按回执号回查。
+- `GET /api/equipment/instruments/{仪器编号}/status`：核查设备状态、受理结论和
+  该仪器全部原测试记录的处理结果（受理 / 复查 / 保留证据）。
+- `GET /api/in-situ/intake?instrument=T9`：登记入口提交前的受理核查。
+- `GET /api/in-situ/tests/{测试编号}/recheck`：按原测试查清复查由谁负责派发。
+- `POST /api/in-situ/rechecks/claim`：复核员按回执 / 原测试 / 复查编号领取，
+  重复领取返回同一条复查，不会另开一条。
+
+停用只影响**实际使用该仪器**的记录：停用生效前受理、尚未确认的测试进入复查；
+已确认（数据已记录）的测试保留原始证据、不进入复查；停用生效后使用该仪器的新
+测试不予受理。其他仪器（如 T8）不受影响。
+
+回归测试：
+
+```bash
+cd backend && .venv/bin/python -m unittest discover -s tests -t . -v
+```
 
 ## 约定
 

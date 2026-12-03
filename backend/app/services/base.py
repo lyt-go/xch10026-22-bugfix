@@ -267,15 +267,30 @@ class BaseModuleService:
         return None
 
     def _validate_equipment_status(self, values: dict[str, Any]) -> str | None:
-        """检查关联设备标定是否有效。"""
-        equip_modules = EQUIPMENT_MODULES.get(self.MODULE, [])
-        if not equip_modules:
+        """检查本次登记实际使用的设备标定是否有效。
+
+        只校验记录里明确引用的那台仪器，其他设备停用不影响本记录受理。
+        """
+        if self.MODULE not in EQUIPMENT_MODULES:
             return None
-        for eq_module in equip_modules:
-            equip_rows = store.rows(eq_module)
-            for eq_row in equip_rows:
-                if eq_row.get("abnormal") or eq_row.get("status") == "不合格":
-                    return f"equip_calib_failed_{eq_row.get('仪器编号', 'unknown')}"
+        from app.services.equipment_deactivation import (
+            equipment_is_deactivated,
+            equipment_records_for_code,
+            equipment_code,
+        )
+
+        code = equipment_code(values)
+        if not code:
+            # 记录没有指明设备时无法按台核查；保持原有“至少有一台可用设备”的兜底。
+            equip_rows = store.rows("equipment_calib")
+            if any(not equipment_is_deactivated(row) for row in equip_rows):
+                return None
+            return "equip_calib_failed_unknown"
+        records = equipment_records_for_code(code)
+        if not records:
+            return f"equip_calib_not_found_{code}"
+        if all(equipment_is_deactivated(row) for row in records):
+            return f"equip_calib_failed_{code}"
         return None
 
     def _check_cross_constraint(
